@@ -1,0 +1,110 @@
+// This is your Prisma schema file - Similar to JPA Entity definitions in Spring Boot
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User model - Similar to @Entity in JPA
+// In Spring Boot, you'd use @Table and @Column annotations
+model User {
+  id            String         @id @default(cuid())
+  email         String         @unique
+  password      String         // Hashed password - never store plain text!
+  name          String
+  role          Role           // Enum type - like Java enums
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  
+  // Relations - Similar to @OneToMany in JPA
+  conferenceDays ConferenceDay[] // Teacher's created conferences
+  bookings      Booking[]        // Parent's bookings
+  
+  @@index([email]) // Database index for faster queries
+}
+
+// Enum for user roles - Similar to Java enum
+enum Role {
+  TEACHER
+  PARENT
+}
+
+// Conference Day model - represents a day when conferences are held
+model ConferenceDay {
+  id          String      @id @default(cuid())
+  teacherId   String      // Foreign key - like @ManyToOne in JPA
+  teacher     User        @relation(fields: [teacherId], references: [id], onDelete: Cascade)
+  date        DateTime    // The date of the conference
+  title       String      // e.g., "Fall 2024 Parent-Teacher Conference"
+  description String?     // Optional field (nullable)
+  
+  // Conference timing configuration
+  startTime   String      // e.g., "09:00" - stored as string for simplicity
+  endTime     String      // e.g., "17:00"
+  slotDuration Int        // Duration in minutes (e.g., 15)
+  breakDuration Int       @default(0) // Break between slots in minutes
+  
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+  
+  // Relations
+  timeSlots   TimeSlot[]  // All time slots for this conference day
+  
+  @@index([teacherId])
+  @@index([date])
+}
+
+// Individual time slot within a conference day
+model TimeSlot {
+  id              String         @id @default(cuid())
+  conferenceDayId String         // Foreign key
+  conferenceDay   ConferenceDay  @relation(fields: [conferenceDayId], references: [id], onDelete: Cascade)
+  
+  startTime       DateTime       // Actual start time of this slot
+  endTime         DateTime       // Actual end time of this slot
+  isAvailable     Boolean        @default(true) // Can be set false by teacher to block slot
+  
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  
+  // Relations
+  booking         Booking?       // One-to-one relation - each slot can have one booking
+  
+  @@index([conferenceDayId])
+  @@index([startTime])
+  @@unique([conferenceDayId, startTime]) // Prevent duplicate slots
+}
+
+// Booking model - links a parent to a time slot
+model Booking {
+  id          String    @id @default(cuid())
+  parentId    String    // Foreign key to User (parent)
+  parent      User      @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  timeSlotId  String    @unique // Foreign key to TimeSlot - unique ensures one booking per slot
+  timeSlot    TimeSlot  @relation(fields: [timeSlotId], references: [id], onDelete: Cascade)
+  
+  // Booking details
+  studentName String    // Name of the student being discussed
+  notes       String?   // Optional notes from parent
+  teacherNotes String?  // Notes added by teacher after meeting
+  status      BookingStatus @default(CONFIRMED)
+  
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  
+  @@index([parentId])
+  @@index([timeSlotId])
+  @@unique([parentId, timeSlotId]) // Ensure parent can't book same slot twice
+}
+
+// Booking status enum
+enum BookingStatus {
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
